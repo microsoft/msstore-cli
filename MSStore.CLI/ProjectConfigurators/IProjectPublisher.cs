@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,6 @@ namespace MSStore.CLI.ProjectConfigurators
         SearchOption PackageFilesSearchOption { get; }
         AllowTargetFutureDeviceFamily[] AllowTargetFutureDeviceFamilies { get; }
         Task<bool> CanPublishAsync(string pathOrUrl, CancellationToken ct);
-        Task<int> PublishAsync(string pathOrUrl, DevCenterApplication? app, string? flightId, DirectoryInfo? inputDirectory, bool noCommit, float? packageRolloutPercentage, string? priceId, long uploadTimeout, IStorePackagedAPI storePackagedAPI, CancellationToken ct);
+        Task<int> PublishAsync(string pathOrUrl, DevCenterApplication? app, string? flightId, DirectoryInfo? inputDirectory, bool noCommit, float? packageRolloutPercentage, bool? mandatoryUpdate, DateTime? mandatoryUpdateEffectiveDate, string? priceId, long uploadTimeout, IStorePackagedAPI storePackagedAPI, CancellationToken ct);
     }
 }

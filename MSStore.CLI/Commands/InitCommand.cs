@@ -135,8 +135,11 @@ namespace MSStore.CLI.Commands
             Options.Add(ArchOption);
             Options.Add(VersionOption);
             Options.Add(PublishCommand.PackageRolloutPercentageOption);
+            Options.Add(PublishCommand.MandatoryUpdateOption);
+            Options.Add(PublishCommand.MandatoryUpdateEffectiveDateOption);
             Options.Add(PublishCommand.PriceIdOption);
             Options.Add(PublishCommand.UploadTimeoutOption);
+            Validators.Add(PublishCommand.ValidateMandatoryUpdate);
         }
 
         public class Handler(
@@ -176,6 +179,8 @@ namespace MSStore.CLI.Commands
                 var flightId = parseResult.GetValue(PublishCommand.FlightIdOption);
                 var version = parseResult.GetValue(VersionOption);
                 var packageRolloutPercentage = parseResult.GetValue(PublishCommand.PackageRolloutPercentageOption);
+                var mandatoryUpdate = parseResult.GetValue(PublishCommand.MandatoryUpdateOption);
+                var mandatoryUpdateEffectiveDate = parseResult.GetValue(PublishCommand.MandatoryUpdateEffectiveDateOption);
                 var priceId = parseResult.GetValue(PublishCommand.PriceIdOption);
                 var uploadTimeout = parseResult.GetValue(PublishCommand.UploadTimeoutOption);
                 var output = parseResult.GetValue(OutputOption);
@@ -365,7 +370,7 @@ namespace MSStore.CLI.Commands
                         return await _telemetryClient.TrackCommandEventAsync<Handler>(-5, props, ct);
                     }
 
-                    result = await projectPublisher.PublishAsync(pathOrUrl, app, flightId, outputDirectory, false, packageRolloutPercentage, priceId, uploadTimeout, storePackagedAPI, ct);
+                    result = await projectPublisher.PublishAsync(pathOrUrl, app, flightId, outputDirectory, false, packageRolloutPercentage, mandatoryUpdate, mandatoryUpdateEffectiveDate, priceId, uploadTimeout, storePackagedAPI, ct);
                 }
 
                 return await _telemetryClient.TrackCommandEventAsync<Handler>(result, props, ct);

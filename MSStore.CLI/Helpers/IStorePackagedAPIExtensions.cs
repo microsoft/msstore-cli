@@ -352,6 +352,8 @@ namespace MSStore.CLI.Helpers
             IEnumerable<FileInfo> input,
             bool noCommit,
             float? packageRolloutPercentage,
+            bool? mandatoryUpdate,
+            DateTime? mandatoryUpdateEffectiveDate,
             string? priceId,
             long uploadTimeout,
             IBrowserLauncher browserLauncher,
@@ -489,6 +491,13 @@ namespace MSStore.CLI.Helpers
             {
                 submission.PackageDeliveryOptions.PackageRollout.IsPackageRollout = true;
                 submission.PackageDeliveryOptions.PackageRollout.PackageRolloutPercentage = packageRolloutPercentage.Value;
+            }
+
+            if (mandatoryUpdate != null)
+            {
+                submission.PackageDeliveryOptions ??= new PackageDeliveryOptions();
+                submission.PackageDeliveryOptions.IsMandatoryUpdate = mandatoryUpdate.Value;
+                submission.PackageDeliveryOptions.MandatoryUpdateEffectiveDate = mandatoryUpdate.Value ? mandatoryUpdateEffectiveDate ?? DateTime.UtcNow : null;
             }
 
             DevCenterSubmission? devCenterSubmission = submission as DevCenterSubmission;
