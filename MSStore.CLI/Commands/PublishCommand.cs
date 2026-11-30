@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -29,6 +30,8 @@ namespace MSStore.CLI.Commands
 
         internal static readonly Option<string> FlightIdOption;
         internal static readonly Option<float?> PackageRolloutPercentageOption;
+        internal static readonly Option<bool?> MandatoryUpdateOption;
+        internal static readonly Option<DateTime?> MandatoryUpdateEffectiveDateOption;
         internal static readonly Option<string?> PriceIdOption;
         internal static readonly Option<long> UploadTimeoutOption;
         private static readonly Option<DirectoryInfo?> InputDirectoryOption;
@@ -66,6 +69,42 @@ namespace MSStore.CLI.Commands
                     {
                         return parsedPercentage;
                     }
+                }
+            };
+
+            MandatoryUpdateOption = new Option<bool?>("--mandatoryUpdate", "-mu")
+            {
+                Description = "Marks the package update as mandatory ('true') or not mandatory ('false'). Passing the option without a value means 'true'. If omitted, the submission keeps the setting it was created with, which Partner Center copies from the last published submission.",
+                Arity = ArgumentArity.ZeroOrOne,
+                CustomParser = result =>
+                {
+                    if (result.Tokens.Count == 0)
+                    {
+                        return true;
+                    }
+
+                    if (!bool.TryParse(result.Tokens.Single().Value, out bool parsedMandatoryUpdate))
+                    {
+                        result.AddError("Invalid mandatory update value. The value must be 'true' or 'false'.");
+                        return null;
+                    }
+
+                    return parsedMandatoryUpdate;
+                }
+            };
+
+            MandatoryUpdateEffectiveDateOption = new Option<DateTime?>("--mandatoryUpdateEffectiveDate", "-mued")
+            {
+                Description = "Specifies the date and time from which the update is mandatory, in ISO 8601 format. Treated as UTC when no offset is given. Requires '--mandatoryUpdate'. If omitted, the update is mandatory from the moment it is published.",
+                CustomParser = result =>
+                {
+                    if (!DateTime.TryParse(result.Tokens.Single().Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime parsedDate))
+                    {
+                        result.AddError("Invalid mandatory update effective date. The value must be a date and time in ISO 8601 format, for example '2026-12-01T09:00:00Z'.");
+                        return null;
+                    }
+
+                    return parsedDate;
                 }
             };
 
@@ -165,8 +204,19 @@ namespace MSStore.CLI.Commands
             Options.Add(NoCommitOption);
             Options.Add(FlightIdOption);
             Options.Add(PackageRolloutPercentageOption);
+            Options.Add(MandatoryUpdateOption);
+            Options.Add(MandatoryUpdateEffectiveDateOption);
             Options.Add(PriceIdOption);
             Options.Add(UploadTimeoutOption);
+            Validators.Add(ValidateMandatoryUpdate);
+        }
+
+        internal static void ValidateMandatoryUpdate(CommandResult result)
+        {
+            if (result.GetValue(MandatoryUpdateEffectiveDateOption) != null && result.GetValue(MandatoryUpdateOption) != true)
+            {
+                result.AddError("'--mandatoryUpdateEffectiveDate' requires '--mandatoryUpdate'.");
+            }
         }
 
         public class Handler(
@@ -188,6 +238,8 @@ namespace MSStore.CLI.Commands
                 var appId = parseResult.GetValue(AppIdOption);
                 var flightId = parseResult.GetValue(FlightIdOption);
                 var packageRolloutPercentage = parseResult.GetValue(PackageRolloutPercentageOption);
+                var mandatoryUpdate = parseResult.GetValue(MandatoryUpdateOption);
+                var mandatoryUpdateEffectiveDate = parseResult.GetValue(MandatoryUpdateEffectiveDateOption);
                 var priceId = parseResult.GetValue(PriceIdOption);
                 var inputDirectory = parseResult.GetValue(InputDirectoryOption);
                 var noCommit = parseResult.GetRequiredValue(NoCommitOption);
@@ -238,7 +290,7 @@ namespace MSStore.CLI.Commands
                 }
 
                 return await _telemetryClient.TrackCommandEventAsync<Handler>(
-                    await projectPublisher.PublishAsync(pathOrUrl, app, flightId, inputDirectory, noCommit, packageRolloutPercentage, priceId, uploadTimeout, storePackagedAPI, ct), props, ct);
+                    await projectPublisher.PublishAsync(pathOrUrl, app, flightId, inputDirectory, noCommit, packageRolloutPercentage, mandatoryUpdate, mandatoryUpdateEffectiveDate, priceId, uploadTimeout, storePackagedAPI, ct), props, ct);
             }
         }
     }
