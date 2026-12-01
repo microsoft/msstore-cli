@@ -748,28 +748,42 @@ namespace MSStore.CLI.Helpers
         /// <returns>The number of existing packages marked for deletion.</returns>
         internal static int MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceAll)
         {
-            var replaced = replaceAll
-                ? packages.Where(p => p.FileStatus != FileStatus.PendingDelete).ToList()
-                : packageFiles
-                    .Select(file => packages.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension))
-                    .OfType<ApplicationPackage>()
-                    .Where(p => p.FileStatus != FileStatus.PendingDelete)
-                    .Distinct()
-                    .ToList();
+            var markedCount = 0;
 
-            foreach (var package in replaced)
+            if (replaceAll)
+            {
+                foreach (var package in packages.ToList())
+                {
+                    Replace(package);
+                }
+            }
+            else
+            {
+                // Resolve one file at a time so each removed PendingUpload entry exposes the next match.
+                foreach (var file in packageFiles)
+                {
+                    var package = packages.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension);
+                    if (package != null)
+                    {
+                        Replace(package);
+                    }
+                }
+            }
+
+            return markedCount;
+
+            void Replace(ApplicationPackage package)
             {
                 if (package.FileStatus == FileStatus.PendingUpload)
                 {
                     packages.Remove(package);
                 }
-                else
+                else if (package.FileStatus != FileStatus.PendingDelete)
                 {
                     package.FileStatus = FileStatus.PendingDelete;
+                    markedCount++;
                 }
             }
-
-            return replaced.Count(p => p.FileStatus == FileStatus.PendingDelete);
         }
 
         private static async Task<bool> CreateImageAsync(string listingKey, Image image, string uploadDir, IProgress<double> progress, IFileDownloader fileDownloader, ILogger logger, CancellationToken ct)

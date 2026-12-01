@@ -26,6 +26,20 @@ namespace MSStore.CLI.UnitTests
         }
 
         [TestMethod]
+        public void RemovesEachPendingUploadWithTheSameExtensionByDefault()
+        {
+            var packages = new List<ApplicationPackage>
+            {
+                Package("pending1.msix", FileStatus.PendingUpload),
+                Package("pending2.msix", FileStatus.PendingUpload),
+            };
+
+            IStorePackagedAPIExtensions.MarkReplacedPackages(packages, [new FileInfo("new1.msix"), new FileInfo("new2.msix")], replaceAll: false);
+
+            packages.Should().BeEmpty();
+        }
+
+        [TestMethod]
         public void ReplaceAllRemovesEveryExistingPackage()
         {
             var packages = Enumerable.Range(0, 30).Select(i => Package($"old_{i}.msix")).ToList();
