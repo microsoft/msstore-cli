@@ -126,7 +126,7 @@ namespace MSStore.CLI.Commands
 
             ReplacePackagesOption = new Option<bool>("--replacePackages", "-rp")
             {
-                Description = "Removes an existing package with the same file extension when the CLI cannot tell which architectures, device families or versions the existing or new package targets. Without this option, such packages are kept.",
+                Description = "Removes all existing packages from the submission before adding the new ones, so the submission only contains the packages being published. Do not use it if you publish packages separately (for example, separate .msix and .appx files) that must stay in the submission. Without this option, one existing package with the same file extension is replaced per new package.",
                 DefaultValueFactory = _ => false
             };
 

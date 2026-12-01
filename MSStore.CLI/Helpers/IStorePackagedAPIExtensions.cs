@@ -642,6 +642,13 @@ namespace MSStore.CLI.Helpers
                 return null;
             }
 
+            var files = packageFiles.ToList();
+            if (replacePackages && files.Count == 0)
+            {
+                ansiConsole.MarkupLine("[red]--replacePackages requires at least one new package to upload.[/]");
+                return null;
+            }
+
             ansiConsole.MarkupLine("Preparing Bundle...");
 
             return await ansiConsole.Progress()
@@ -658,11 +665,10 @@ namespace MSStore.CLI.Helpers
 
                         uploadDir = Directory.CreateDirectory(Path.Combine(output.FullName, $"Upload_{Path.GetFileNameWithoutExtension(Path.GetRandomFileName())}"));
 
-                        var files = packageFiles.ToList();
-                        var replacedCount = MarkReplacedPackages(packages, files, replacePackages, logger);
-                        if (replacedCount > 0)
+                        var replacedCount = MarkReplacedPackages(packages, files, replacePackages);
+                        if (replacePackages)
                         {
-                            ansiConsole.MarkupLine($"Removing [green]{replacedCount}[/] existing package(s) replaced by the new upload.");
+                            ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {replacedCount} existing package(s) from the submission.[/]");
                         }
 
                         foreach (var file in files)
@@ -736,41 +742,20 @@ namespace MSStore.CLI.Helpers
         }
 
         /// <summary>
-        /// Marks the existing packages that the new files replace and returns how many were removed.
-        /// An existing package is replaced when a new file covers all its architectures and device families
-        /// with the same or a lower minimum OS version and the same or a higher package version. If the targets of either side are unknown,
-        /// a single existing package with the same extension is replaced instead.
+        /// Marks the existing packages that the new files replace and returns how many were marked for deletion.
+        /// When <paramref name="replaceAll"/> is set, every existing package is replaced; otherwise one existing package with the same extension is replaced per new file.
         /// </summary>
-        /// <returns>The number of existing packages removed or marked for deletion.</returns>
-        internal static int MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceUnknownPackages, ILogger logger)
+        /// <returns>The number of existing packages marked for deletion.</returns>
+        internal static int MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceAll)
         {
-            var replaced = new List<ApplicationPackage>();
-
-            foreach (var file in packageFiles)
-            {
-                var newTargets = PackageTargets.FromFile(file);
-                var candidates = packages.Where(p => p.FileStatus != FileStatus.PendingDelete && !replaced.Contains(p)).ToList();
-
-                // Left over from a previous attempt at this submission, never processed by the Store.
-                replaced.AddRange(candidates.Where(p => p.FileStatus == FileStatus.PendingUpload && HasExtension(p, file)));
-
-                var uploaded = candidates.Where(p => p.FileStatus != FileStatus.PendingUpload).ToList();
-                var superseded = uploaded.Where(p =>
-                    newTargets != null
-                    && PackageTargets.FromStorePackage(p) is { } existingTargets
-                    && PackageTargets.Supersedes(newTargets, existingTargets)).ToList();
-
-                if (superseded.Count == 0 && replaceUnknownPackages)
-                {
-                    var fallback = uploaded.FirstOrDefault(p => HasExtension(p, file) && (newTargets == null || PackageTargets.FromStorePackage(p) == null));
-                    if (fallback != null)
-                    {
-                        superseded.Add(fallback);
-                    }
-                }
-
-                replaced.AddRange(superseded);
-            }
+            var replaced = replaceAll
+                ? packages.Where(p => p.FileStatus != FileStatus.PendingDelete).ToList()
+                : packageFiles
+                    .Select(file => packages.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension))
+                    .OfType<ApplicationPackage>()
+                    .Where(p => p.FileStatus != FileStatus.PendingDelete)
+                    .Distinct()
+                    .ToList();
 
             foreach (var package in replaced)
             {
@@ -782,14 +767,9 @@ namespace MSStore.CLI.Helpers
                 {
                     package.FileStatus = FileStatus.PendingDelete;
                 }
-
-                logger.LogInformation("Removing existing package '{FileName}' (version {Version}, architecture {Architecture}).", package.FileName, package.Version, package.Architecture);
             }
 
-            return replaced.Count;
-
-            static bool HasExtension(ApplicationPackage package, FileInfo file)
-                => string.Equals(Path.GetExtension(package.FileName), file.Extension, StringComparison.OrdinalIgnoreCase);
+            return replaced.Count(p => p.FileStatus == FileStatus.PendingDelete);
         }
 
         private static async Task<bool> CreateImageAsync(string listingKey, Image image, string uploadDir, IProgress<double> progress, IFileDownloader fileDownloader, ILogger logger, CancellationToken ct)
