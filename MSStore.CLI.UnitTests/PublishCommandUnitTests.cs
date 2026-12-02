@@ -184,6 +184,44 @@ namespace MSStore.CLI.UnitTests
         }
 
         [TestMethod]
+        public async Task PublishCommandWithReplacePackagesShouldKeepEveryNewPackage()
+        {
+            var path = CopyFilesRecursively("FlutterProject");
+
+            await FlutterProjectConfigurator.UpdateManifestAsync(
+                ErrorAnsiConsole,
+                new DirectoryInfo(path),
+                new FileInfo(Path.Combine(path, "pubspec.yaml")),
+                FakeApps[0],
+                "publisher",
+                null,
+                null,
+                null,
+                CancellationToken.None);
+            var appPackagesFolder = Directory.CreateDirectory(Path.Combine(path, "build", "windows", "x64", "runner", "Release"));
+            await File.WriteAllTextAsync(Path.Combine(appPackagesFolder.FullName, "app_x64.msix"), string.Empty, TestContext.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(appPackagesFolder.FullName, "app_arm64.msix"), string.Empty, TestContext.CancellationToken);
+
+            AddDefaultFakeSuccessfulSubmission();
+            var submission = await FakeStorePackagedAPI.Object.CreateSubmissionAsync(FakeApps[0].Id!, CancellationToken.None);
+            submission.ApplicationPackages =
+                [
+                    new ApplicationPackage { FileName = "old_x64.msix", FileStatus = FileStatus.PendingUpload },
+                    new ApplicationPackage { FileName = "old_arm64.msix", FileStatus = FileStatus.PendingUpload }
+                ];
+
+            await ParseAndInvokeAsync(
+                [
+                    "publish",
+                    path,
+                    "--replacePackages"
+                ]);
+
+            submission.ApplicationPackages.Select(p => p.FileName).Should().BeEquivalentTo("app_x64.msix", "app_arm64.msix");
+            submission.ApplicationPackages.Should().OnlyContain(p => p.FileStatus == FileStatus.PendingUpload);
+        }
+
+        [TestMethod]
         public async Task PublishCommandWithReplacePackagesAndNoPackagesShouldFailBeforeTouchingSubmissions()
         {
             var path = CopyFilesRecursively("FlutterProject");
