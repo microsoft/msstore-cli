@@ -648,25 +648,22 @@ namespace MSStore.CLI.Helpers
                 return null;
             }
 
-            var packages = devCenterSubmission?.ApplicationPackages ?? devCenterFlightSubmission?.FlightPackages;
-            if (packages == null)
-            {
-                return null;
-            }
-
-            var files = packageFiles.ToList();
-            var replaced = MarkReplacedPackages(packages, files, replacePackages);
             if (replacePackages)
             {
-                ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {replaced.Count} existing package(s) from the submission.[/]");
-            }
-
-            foreach (var package in replaced)
-            {
-                logger.LogInformation("Removing existing package '{FileName}'.", package.FileName);
-                if (replacePackages)
+                var packages = devCenterSubmission?.ApplicationPackages ?? devCenterFlightSubmission?.FlightPackages ?? [];
+                var existingPackages = packages.Where(p => p.FileStatus != FileStatus.PendingDelete).ToList();
+                ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {existingPackages.Count} existing package(s) from the submission.[/]");
+                foreach (var package in existingPackages)
                 {
-                    ansiConsole.MarkupLine($"  - {package.FileName?.EscapeMarkup()}");
+                    ansiConsole.MarkupLine($"  - {package.FileName.EscapeMarkup()}");
+                    if (package.FileStatus == FileStatus.PendingUpload)
+                    {
+                        packages.Remove(package);
+                    }
+                    else
+                    {
+                        package.FileStatus = FileStatus.PendingDelete;
+                    }
                 }
             }
 
@@ -678,15 +675,59 @@ namespace MSStore.CLI.Helpers
                     DirectoryInfo? uploadDir = null;
                     try
                     {
+                        List<ApplicationPackage>? packages;
+                        if (devCenterSubmission != null)
+                        {
+                            packages = devCenterSubmission.ApplicationPackages;
+                        }
+                        else if (devCenterFlightSubmission != null)
+                        {
+                            packages = devCenterFlightSubmission.FlightPackages;
+                        }
+                        else
+                        {
+                            return null;
+                        }
+
                         uploadDir = Directory.CreateDirectory(Path.Combine(output.FullName, $"Upload_{Path.GetFileNameWithoutExtension(Path.GetRandomFileName())}"));
 
-                        foreach (var file in files)
+                        foreach (var file in packageFiles)
                         {
-                            packages.Add(new ApplicationPackage
+                            var applicationPackage = packages?.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension);
+                            if (applicationPackage != null)
+                            {
+                                if (applicationPackage.FileStatus == FileStatus.PendingUpload)
+                                {
+                                    if (devCenterSubmission != null)
+                                    {
+                                        devCenterSubmission.ApplicationPackages?.Remove(applicationPackage);
+                                    }
+                                    else if (devCenterFlightSubmission != null)
+                                    {
+                                        devCenterFlightSubmission.FlightPackages?.Remove(applicationPackage);
+                                    }
+                                }
+                                else
+                                {
+                                    // Mark as Deleted
+                                    applicationPackage.FileStatus = FileStatus.PendingDelete;
+                                }
+                            }
+
+                            var newApplicationPackage = new ApplicationPackage
                             {
                                 FileStatus = FileStatus.PendingUpload,
                                 FileName = file.Name
-                            });
+                            };
+
+                            if (devCenterSubmission != null)
+                            {
+                                devCenterSubmission.ApplicationPackages?.Add(newApplicationPackage);
+                            }
+                            else if (devCenterFlightSubmission != null)
+                            {
+                                devCenterFlightSubmission.FlightPackages?.Add(newApplicationPackage);
+                            }
 
                             logger.LogInformation("Copying '{FileFullName}' to zip bundle folder.", file.FullName);
                             File.Copy(file.FullName, Path.Combine(uploadDir.FullName, file.Name));
@@ -748,51 +789,6 @@ namespace MSStore.CLI.Helpers
                         uploadDir?.Delete(true);
                     }
                 });
-        }
-
-        /// <summary>
-        /// Marks the existing packages that the new files replace and returns the ones marked for deletion.
-        /// When <paramref name="replaceAll"/> is set, every existing package is replaced; otherwise, for each new file, the first existing package with the same extension is replaced.
-        /// </summary>
-        /// <returns>The existing packages marked for deletion.</returns>
-        internal static List<ApplicationPackage> MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceAll)
-        {
-            var marked = new List<ApplicationPackage>();
-
-            if (replaceAll)
-            {
-                foreach (var package in packages.ToList())
-                {
-                    Replace(package);
-                }
-            }
-            else
-            {
-                // Resolve one file at a time so each removed PendingUpload entry exposes the next match.
-                foreach (var file in packageFiles)
-                {
-                    var package = packages.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension);
-                    if (package != null)
-                    {
-                        Replace(package);
-                    }
-                }
-            }
-
-            return marked;
-
-            void Replace(ApplicationPackage package)
-            {
-                if (package.FileStatus == FileStatus.PendingUpload)
-                {
-                    packages.Remove(package);
-                }
-                else if (package.FileStatus != FileStatus.PendingDelete)
-                {
-                    package.FileStatus = FileStatus.PendingDelete;
-                    marked.Add(package);
-                }
-            }
         }
 
         private static async Task<bool> CreateImageAsync(string listingKey, Image image, string uploadDir, IProgress<double> progress, IFileDownloader fileDownloader, ILogger logger, CancellationToken ct)

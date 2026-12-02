@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.Globalization;
+using MSStore.API.Packaged.Models;
 using MSStore.CLI.Commands;
 using MSStore.CLI.ProjectConfigurators;
 
@@ -150,6 +151,36 @@ namespace MSStore.CLI.UnitTests
 
             result.Error.Should().Contain("Submission commit success! Here is some data:");
             result.Error.Should().Contain("test.msix");
+        }
+
+        [TestMethod]
+        public async Task PublishCommandWithReplacePackagesShouldRemoveAllExistingPackages()
+        {
+            var path = CopyFilesRecursively("MSIXProject");
+
+            AddDefaultFakeSuccessfulSubmission();
+
+            var result = await ParseAndInvokeAsync(
+                [
+                    "publish",
+                    Path.Combine(path, "test.msix"),
+                    "--appId",
+                    FakeApps[0].Id!,
+                    "--replacePackages"
+                ]);
+
+            result.Error.Should().Contain("--replacePackages is set: removing all 1 existing package(s) from the submission.");
+            FakeStorePackagedAPI.Verify(
+                x => x.UpdateSubmissionAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.Is<DevCenterSubmission>(s =>
+                        s.ApplicationPackages!.Count == 2
+                        && s.ApplicationPackages[0].FileStatus == FileStatus.PendingDelete
+                        && s.ApplicationPackages[1].FileName == "test.msix"
+                        && s.ApplicationPackages[1].FileStatus == FileStatus.PendingUpload),
+                    It.IsAny<CancellationToken>()),
+                Times.Once);
         }
 
         [TestMethod]
