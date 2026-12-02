@@ -153,6 +153,37 @@ namespace MSStore.CLI.UnitTests
         }
 
         [TestMethod]
+        public async Task PublishCommandWithReplacePackagesAndNoPackagesShouldFailBeforeTouchingSubmissions()
+        {
+            var path = CopyFilesRecursively("FlutterProject");
+
+            await FlutterProjectConfigurator.UpdateManifestAsync(
+                ErrorAnsiConsole,
+                new DirectoryInfo(path),
+                new FileInfo(Path.Combine(path, "pubspec.yaml")),
+                FakeApps[0],
+                "publisher",
+                null,
+                null,
+                null,
+                CancellationToken.None);
+            Directory.CreateDirectory(Path.Combine(path, "build", "windows", "x64", "runner", "Release"));
+
+            AddDefaultFakeSuccessfulSubmission();
+
+            var result = await ParseAndInvokeAsync(
+                [
+                    "publish",
+                    path,
+                    "--replacePackages"
+                ], -1);
+
+            result.Error.Should().Contain("--replacePackages requires at least one new package to upload.");
+            FakeStorePackagedAPI.Verify(x => x.DeleteSubmissionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            FakeStorePackagedAPI.Verify(x => x.CreateSubmissionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [TestMethod]
         [DataRow("Npm")]
         [DataRow("Yarn")]
         public async Task PublishCommandForElectronAppsShouldCallElectron(string manifestType)
