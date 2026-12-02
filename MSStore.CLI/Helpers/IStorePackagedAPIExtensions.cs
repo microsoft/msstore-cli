@@ -369,6 +369,12 @@ namespace MSStore.CLI.Helpers
                 return -1;
             }
 
+            if (replacePackages && !input.Any())
+            {
+                ansiConsole.MarkupLine("[red]--replacePackages requires at least one new package to upload.[/]");
+                return -1;
+            }
+
             string? pendingSubmissionId = null;
             DevCenterFlight? flight = null;
 
@@ -642,11 +648,26 @@ namespace MSStore.CLI.Helpers
                 return null;
             }
 
-            var files = packageFiles.ToList();
-            if (replacePackages && files.Count == 0)
+            var packages = devCenterSubmission?.ApplicationPackages ?? devCenterFlightSubmission?.FlightPackages;
+            if (packages == null)
             {
-                ansiConsole.MarkupLine("[red]--replacePackages requires at least one new package to upload.[/]");
                 return null;
+            }
+
+            var files = packageFiles.ToList();
+            var replaced = MarkReplacedPackages(packages, files, replacePackages);
+            if (replacePackages)
+            {
+                ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {replaced.Count} existing package(s) from the submission.[/]");
+            }
+
+            foreach (var package in replaced)
+            {
+                logger.LogInformation("Removing existing package '{FileName}'.", package.FileName);
+                if (replacePackages)
+                {
+                    ansiConsole.MarkupLine($"  - {package.FileName?.EscapeMarkup()}");
+                }
             }
 
             ansiConsole.MarkupLine("Preparing Bundle...");
@@ -657,19 +678,7 @@ namespace MSStore.CLI.Helpers
                     DirectoryInfo? uploadDir = null;
                     try
                     {
-                        var packages = devCenterSubmission?.ApplicationPackages ?? devCenterFlightSubmission?.FlightPackages;
-                        if (packages == null)
-                        {
-                            return null;
-                        }
-
                         uploadDir = Directory.CreateDirectory(Path.Combine(output.FullName, $"Upload_{Path.GetFileNameWithoutExtension(Path.GetRandomFileName())}"));
-
-                        var replacedCount = MarkReplacedPackages(packages, files, replacePackages);
-                        if (replacePackages)
-                        {
-                            ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {replacedCount} existing package(s) from the submission.[/]");
-                        }
 
                         foreach (var file in files)
                         {
@@ -742,13 +751,13 @@ namespace MSStore.CLI.Helpers
         }
 
         /// <summary>
-        /// Marks the existing packages that the new files replace and returns how many were marked for deletion.
-        /// When <paramref name="replaceAll"/> is set, every existing package is replaced; otherwise one existing package with the same extension is replaced per new file.
+        /// Marks the existing packages that the new files replace and returns the ones marked for deletion.
+        /// When <paramref name="replaceAll"/> is set, every existing package is replaced; otherwise, for each new file, the first existing package with the same extension is replaced.
         /// </summary>
-        /// <returns>The number of existing packages marked for deletion.</returns>
-        internal static int MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceAll)
+        /// <returns>The existing packages marked for deletion.</returns>
+        internal static List<ApplicationPackage> MarkReplacedPackages(List<ApplicationPackage> packages, IReadOnlyList<FileInfo> packageFiles, bool replaceAll)
         {
-            var markedCount = 0;
+            var marked = new List<ApplicationPackage>();
 
             if (replaceAll)
             {
@@ -770,7 +779,7 @@ namespace MSStore.CLI.Helpers
                 }
             }
 
-            return markedCount;
+            return marked;
 
             void Replace(ApplicationPackage package)
             {
@@ -781,7 +790,7 @@ namespace MSStore.CLI.Helpers
                 else if (package.FileStatus != FileStatus.PendingDelete)
                 {
                     package.FileStatus = FileStatus.PendingDelete;
-                    markedCount++;
+                    marked.Add(package);
                 }
             }
         }

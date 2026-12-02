@@ -17,9 +17,9 @@ namespace MSStore.CLI.UnitTests
             var appx = Package("old.appx");
             var packages = new List<ApplicationPackage> { msix1, msix2, appx };
 
-            var count = IStorePackagedAPIExtensions.MarkReplacedPackages(packages, [new FileInfo("new.msix")], replaceAll: false);
+            var replaced = IStorePackagedAPIExtensions.MarkReplacedPackages(packages, [new FileInfo("new.msix")], replaceAll: false);
 
-            count.Should().Be(1);
+            replaced.Should().Equal(msix1);
             msix1.FileStatus.Should().Be(FileStatus.PendingDelete);
             msix2.FileStatus.Should().Be(FileStatus.Uploaded);
             appx.FileStatus.Should().Be(FileStatus.Uploaded);
@@ -46,9 +46,9 @@ namespace MSStore.CLI.UnitTests
             packages.Add(Package("old.appx"));
             packages.Add(Package("pending.msix", FileStatus.PendingUpload));
 
-            var count = IStorePackagedAPIExtensions.MarkReplacedPackages(packages, [new FileInfo("new.msixbundle")], replaceAll: true);
+            var replaced = IStorePackagedAPIExtensions.MarkReplacedPackages(packages, [new FileInfo("new.msixbundle")], replaceAll: true);
 
-            count.Should().Be(31);
+            replaced.Should().HaveCount(31);
             packages.Should().HaveCount(31);
             packages.Should().OnlyContain(p => p.FileStatus == FileStatus.PendingDelete);
         }
