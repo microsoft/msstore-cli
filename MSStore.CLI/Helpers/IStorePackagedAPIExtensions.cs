@@ -354,6 +354,7 @@ namespace MSStore.CLI.Helpers
             float? packageRolloutPercentage,
             string? priceId,
             long uploadTimeout,
+            bool replacePackages,
             IBrowserLauncher browserLauncher,
             IConsoleReader consoleReader,
             IZipFileManager zipFileManager,
@@ -365,6 +366,12 @@ namespace MSStore.CLI.Helpers
         {
             if (app?.Id == null)
             {
+                return -1;
+            }
+
+            if (replacePackages && !input.Any())
+            {
+                ansiConsole.MarkupLine("[red]--replacePackages requires at least one new package to upload.[/]");
                 return -1;
             }
 
@@ -521,7 +528,7 @@ namespace MSStore.CLI.Helpers
             ansiConsole.MarkupLine("New Submission [green]properly configured[/].");
             logger.LogInformation("New Submission properly configured. FileUploadUrl: {FileUploadUrl}", submission.FileUploadUrl);
 
-            var uploadZipFilePath = await PrepareBundleAsync(ansiConsole, submission, output, input, zipFileManager, fileDownloader, logger, ct);
+            var uploadZipFilePath = await PrepareBundleAsync(ansiConsole, submission, output, input, replacePackages, zipFileManager, fileDownloader, logger, ct);
 
             if (uploadZipFilePath == null)
             {
@@ -628,7 +635,7 @@ namespace MSStore.CLI.Helpers
             return await storePackagedAPI.HandleLastSubmissionStatusAsync(ansiConsole, lastSubmissionStatus, app.Id, flightId, submission.Id, browserLauncher, logger, ct);
         }
 
-        private static async Task<string?> PrepareBundleAsync(IAnsiConsole ansiConsole, IDevCenterSubmission submission, DirectoryInfo output, IEnumerable<FileInfo> packageFiles, IZipFileManager zipFileManager, IFileDownloader fileDownloader, ILogger logger, CancellationToken ct)
+        private static async Task<string?> PrepareBundleAsync(IAnsiConsole ansiConsole, IDevCenterSubmission submission, DirectoryInfo output, IEnumerable<FileInfo> packageFiles, bool replacePackages, IZipFileManager zipFileManager, IFileDownloader fileDownloader, ILogger logger, CancellationToken ct)
         {
             DevCenterSubmission? devCenterSubmission = submission as DevCenterSubmission;
             DevCenterFlightSubmission? devCenterFlightSubmission = submission as DevCenterFlightSubmission;
@@ -639,6 +646,25 @@ namespace MSStore.CLI.Helpers
             else if (devCenterFlightSubmission != null && devCenterFlightSubmission.FlightPackages == null)
             {
                 return null;
+            }
+
+            if (replacePackages)
+            {
+                var packages = devCenterSubmission?.ApplicationPackages ?? devCenterFlightSubmission?.FlightPackages ?? [];
+                var existingPackages = packages.Where(p => p.FileStatus != FileStatus.PendingDelete).ToList();
+                ansiConsole.MarkupLine($"[yellow]--replacePackages is set: removing all {existingPackages.Count} existing package(s) from the submission.[/]");
+                foreach (var package in existingPackages)
+                {
+                    ansiConsole.MarkupLine($"  - {package.FileName.EscapeMarkup()}");
+                    if (package.FileStatus == FileStatus.PendingUpload)
+                    {
+                        packages.Remove(package);
+                    }
+                    else
+                    {
+                        package.FileStatus = FileStatus.PendingDelete;
+                    }
+                }
             }
 
             ansiConsole.MarkupLine("Preparing Bundle...");
@@ -667,7 +693,7 @@ namespace MSStore.CLI.Helpers
 
                         foreach (var file in packageFiles)
                         {
-                            var applicationPackage = packages?.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension);
+                            var applicationPackage = replacePackages ? null : packages?.FirstOrDefault(p => Path.GetExtension(p.FileName) == file.Extension);
                             if (applicationPackage != null)
                             {
                                 if (applicationPackage.FileStatus == FileStatus.PendingUpload)
